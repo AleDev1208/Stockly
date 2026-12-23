@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Mínimo privilegio: el workflow solo puede leer el repositorio.
+permissions:
+  contents: read
+
+# Una ejecución nueva cancela la anterior de la misma rama o PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # El nombre del job ("build") es el check que se exige como obligatorio en `main`.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Instalar el SDK de .NET indicado en global.json
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      # La restauración ejecuta la auditoría de NuGet: un paquete con una vulnerabilidad
+      # conocida genera una advertencia, y las advertencias son errores (Directory.Build.props).
+      - name: Restaurar dependencias
+        run: dotnet restore Stockly.slnx
+
+      - name: Compilar (Release)
+        run: dotnet build Stockly.slnx -c Release --no-restore
+
+      # TEMPORAL: los proyectos UnitTests y ArchitectureTests aún no tienen pruebas y
+      # Microsoft.Testing.Platform termina con código 8 ("ninguna prueba ejecutada").
+      # `--ignore-exit-code 8` ignora SOLO ese caso: una prueba que falla (código 2) sigue
+      # rompiendo el CI. Quitar esta opción en F2, con el primer test de dominio.
+      - name: Ejecutar pruebas
+        run: dotnet test --solution Stockly.slnx -c Release --no-build -- --ignore-exit-code 8
